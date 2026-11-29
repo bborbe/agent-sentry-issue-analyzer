@@ -341,6 +341,113 @@ var _ = Describe("validatePreflight", func() {
 	})
 })
 
+var _ = Describe("newGithubClient", func() {
+	It("issues a request against the stub base", func() {
+		var gotPath string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPath = r.URL.Path
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":1}`))
+		}))
+		defer server.Close()
+
+		client, err := newGithubClient(server.Client(), server.URL)
+		Expect(err).NotTo(HaveOccurred())
+
+		repo, _, err := client.Repositories.Get(context.Background(), "owner", "repo")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(repo.GetID()).To(Equal(int64(1)))
+		Expect(gotPath).To(Equal("/repos/owner/repo"))
+	})
+
+	It("collapses a doubled trailing slash so the request path stays clean", func() {
+		var gotPath string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPath = r.URL.Path
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":1}`))
+		}))
+		defer server.Close()
+
+		client, err := newGithubClient(server.Client(), server.URL+"//")
+		Expect(err).NotTo(HaveOccurred())
+
+		_, _, err = client.Repositories.Get(context.Background(), "owner", "repo")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(gotPath).To(Equal("/repos/owner/repo"))
+	})
+})
+
+var _ = Describe("githubAPIBaseFromEnv", func() {
+	It("defaults to the production base when unset", func() {
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", "")
+
+		Expect(githubAPIBaseFromEnv()).To(Equal("https://api.github.com"))
+	})
+
+	It("uses the override with its trailing slash trimmed", func() {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":1}`))
+		}))
+		defer server.Close()
+
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", server.URL+"/")
+		Expect(githubAPIBaseFromEnv()).To(Equal(server.URL))
+
+		GinkgoT().Setenv("GITHUB_API_BASE_URL", "  "+server.URL+"  ")
+		Expect(githubAPIBaseFromEnv()).To(Equal(server.URL))
+
+		client, err := newGithubClient(server.Client(), githubAPIBaseFromEnv())
+		Expect(err).NotTo(HaveOccurred())
+		_, _, err = client.Repositories.Get(context.Background(), "owner", "repo")
+		Expect(err).NotTo(HaveOccurred())
+	})
+})
+
+var _ = Describe("retryHostsFor", func() {
+	It("returns only api.github.com for the production base", func() {
+		Expect(retryHostsFor("https://api.github.com")).To(Equal([]string{"api.github.com"}))
+	})
+
+	It("strips the port when the override keeps the api.github.com hostname", func() {
+		Expect(retryHostsFor("http://api.github.com:8080")).To(Equal([]string{"api.github.com"}))
+	})
+
+	It("adds the override host when it differs", func() {
+		Expect(retryHostsFor("http://127.0.0.1:9999")).To(Equal([]string{
+			"api.github.com", "127.0.0.1",
+		}))
+	})
+
+	It("falls back to api.github.com when the override cannot be parsed", func() {
+		Expect(retryHostsFor("not a url")).To(Equal([]string{"api.github.com"}))
+	})
+
+	It("drives the override host through the retry layer", func() {
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if requests.Add(1) == 1 {
+				w.Header().Set("Retry-After", "1")
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":1}`))
+		}))
+		defer server.Close()
+
+		hosts := retryHostsFor(server.URL)
+		wrapped := wrapRetryTransport(server.Client(), hosts)
+		client, err := newGithubClient(wrapped, server.URL)
+		Expect(err).NotTo(HaveOccurred())
+
+		_, _, err = client.Repositories.Get(context.Background(), "owner", "repo")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(requests.Load()).To(Equal(int32(2)))
+	})
+})
+
 var _ = Describe("wrapRetryTransport", func() {
 	It("retries a rate-limited response from a retry host", func() {
 		var requests atomic.Int32

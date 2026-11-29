@@ -1,6 +1,9 @@
 ---
-status: draft
+status: completed
 created: "2026-11-29T21:40:00Z"
+queued: "2026-11-29T23:05:47Z"
+completed: "2026-11-29T23:18:01Z"
+pr-url: https://github.com/bborbe/agent-sentry-issue-analyzer/pull/165
 ---
 
 <summary>

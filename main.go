@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -416,6 +417,49 @@ func wrapRetryTransport(client *http.Client, hosts []string) *http.Client {
 	return client
 }
 
+// defaultGithubAPIBase is the production GitHub REST API base.
+const defaultGithubAPIBase = "https://api.github.com"
+
+// githubAPIBaseFromEnv returns the GitHub API base, overridable by
+// GITHUB_API_BASE_URL. Unset, it is defaultGithubAPIBase and behaviour is
+// unchanged. At most one trailing slash is stripped here; the constructor
+// collapses any remainder to exactly one.
+//
+// The override exists so a controlled rate-limit probe can reach a stub as
+// http://api.github.com:8080/, keeping the api.github.com hostname while
+// carrying plain HTTP to a stub.
+func githubAPIBaseFromEnv() string {
+	if v := strings.TrimSpace(os.Getenv("GITHUB_API_BASE_URL")); v != "" {
+		return strings.TrimSuffix(v, "/")
+	}
+	return defaultGithubAPIBase
+}
+
+// retryHostsFor returns the hosts the retry round tripper matches: always
+// api.github.com, plus the override's host when it differs, so a probe
+// pointed at a stub on another host still retries.
+func retryHostsFor(apiBase string) []string {
+	hosts := []string{"api.github.com"}
+	if u, err := url.Parse(apiBase); err == nil && u.Hostname() != "" &&
+		u.Hostname() != "api.github.com" {
+		hosts = append(hosts, u.Hostname())
+	}
+	return hosts
+}
+
+// newGithubClient builds the go-github client against apiBase. go-github's
+// parseURL appends the trailing "/" its request builder requires, so the
+// base is collapsed to exactly one here — a double slash would otherwise
+// survive into every request path as "//repos/...". A separate function
+// lets a test point it at a stub without App credentials.
+func newGithubClient(httpClient *http.Client, apiBase string) (*github.Client, error) {
+	base := strings.TrimRight(apiBase, "/") + "/"
+	return github.NewClient(
+		github.WithHTTPClient(httpClient),
+		github.WithURLs(&base, nil),
+	)
+}
+
 // buildGithubClient returns an App-authenticated go-github client when App
 // auth is configured, nil otherwise. The fix agent files specs through the
 // GitHub Contents API using this client; a nil client makes the fix agent
@@ -432,8 +476,9 @@ func (a *application) buildGithubClient(ctx context.Context) (*github.Client, er
 	if err != nil {
 		return nil, errors.Wrap(ctx, err, "create github app client")
 	}
-	appHTTPClient = wrapRetryTransport(appHTTPClient, []string{"api.github.com"})
-	githubClient, err := github.NewClient(github.WithHTTPClient(appHTTPClient))
+	apiBase := githubAPIBaseFromEnv()
+	appHTTPClient = wrapRetryTransport(appHTTPClient, retryHostsFor(apiBase))
+	githubClient, err := newGithubClient(appHTTPClient, apiBase)
 	if err != nil {
 		return nil, errors.Wrap(ctx, err, "create github client")
 	}
