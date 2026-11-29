@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## v0.31.0
 
 - feat: make the GitHub REST API base configurable through `GITHUB_API_BASE_URL`, so a controlled rate-limit probe can point the App-authenticated client at a stub server. `githubAPIBaseFromEnv` reads the override once, `retryHostsFor` derives the retry round tripper's host list from the same value, and `newGithubClient` sets the go-github base via `github.WithURLs`, collapsing it to exactly one trailing slash. Unset, the base stays `https://api.github.com` and behaviour is unchanged.
 
