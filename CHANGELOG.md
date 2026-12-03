@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- docs: note the token contract at the top of `hack/build-job.yaml`. Every `__TOKEN__` in that file must be one the release watcher renders — a token it does not know makes the dispatch skip with `reason=unrendered_token` and no Job is created, which reads as a successful release with no image. `__DOCKER_REGISTRY__` was exactly that until `bborbe/github-release-watcher#53`
+
 ## v0.31.0
 
 - feat: make the GitHub REST API base configurable through `GITHUB_API_BASE_URL`, so a controlled rate-limit probe can point the App-authenticated client at a stub server. `githubAPIBaseFromEnv` reads the override once, `retryHostsFor` derives the retry round tripper's host list from the same value, and `newGithubClient` sets the go-github base via `github.WithURLs`, collapsing it to exactly one trailing slash. Unset, the base stays `https://api.github.com` and behaviour is unchanged.

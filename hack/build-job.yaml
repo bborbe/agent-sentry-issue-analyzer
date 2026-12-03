@@ -21,6 +21,13 @@
 #   __DEADLINE_SECONDS__   Job deadline in seconds
 #   __SOURCE_DATE_EPOCH__  commit timestamp, decimal seconds
 #
+# ⚠️ Every __TOKEN__ above must be one the release watcher renders. A token it
+# does not know survives substitution, the dispatch skips with
+# reason=unrendered_token, and NO Job is created — the release then reads as
+# handled with no image, and the tag's cursor advances so it is never retried.
+# `__DOCKER_REGISTRY__` was exactly that until bborbe/github-release-watcher#53.
+# Adding a token here means adding it to the watcher's substitution set first.
+#
 # Prerequisite (not created by this manifest): a kubernetes.io/dockerconfigjson
 # secret in the build namespace, named by __PUSH_SECRET__, holding a credential
 # that may push to the target registry.
