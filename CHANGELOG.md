@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## v0.31.1
 
 - docs: note the token contract at the top of `hack/build-job.yaml`. Every `__TOKEN__` in that file must be one the release watcher renders — a token it does not know makes the dispatch skip with `reason=unrendered_token` and no Job is created, which reads as a successful release with no image. `__DOCKER_REGISTRY__` was exactly that until `bborbe/github-release-watcher#53`
 
