@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## v0.31.2
 
 - fix: reword the `hack/build-job.yaml` header comment so it no longer spells a placeholder the release watcher does not render. v0.31.1's comment named one in prose, the renderer's surviving-token guard matched it, and the dispatch skipped with `reason=unrendered_token` — no Job was created, so that tag has no image. The watcher reports the skip as `backstop skipped … reason=unrendered_token` and leaves the tag to be retried rather than counting it as handled. The comment now names the pattern instead of writing it, and says why
 
