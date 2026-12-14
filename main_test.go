@@ -103,6 +103,22 @@ var _ = Describe("application", func() {
 			Expect(env).NotTo(HaveKey("SENTRY_ORG"))
 		})
 
+		It("forwards SENTRY_PROJECT to the Claude child", func() {
+			app := &application{SentryProject: "4510753616756816"}
+			env, err := app.buildClaudeEnv(context.Background())
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(env).To(HaveKeyWithValue("SENTRY_PROJECT", "4510753616756816"))
+		})
+
+		It("omits SENTRY_PROJECT when unset", func() {
+			app := &application{}
+			env, err := app.buildClaudeEnv(context.Background())
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(env).NotTo(HaveKey("SENTRY_PROJECT"))
+		})
+
 		It("forwards ASSIGNEE to the Claude child", func() {
 			app := &application{Assignee: "sentry-analyzer-agent"}
 			env, err := app.buildClaudeEnv(context.Background())

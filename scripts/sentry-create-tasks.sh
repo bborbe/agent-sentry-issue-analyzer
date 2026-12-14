@@ -10,6 +10,7 @@
 #
 # Env: SENTRY_API_TOKEN (required, Bearer token), KAFKA_BROKERS (required),
 #      SENTRY_URL (default https://bborbe.sentry.io), SENTRY_ORG (default bborbe),
+#      SENTRY_PROJECT (required — the issues query is scoped to this project id),
 #      TOPIC_PREFIX (default empty), TARGET_VAULT (default personal),
 #      STAGE (default dev), VAULT_API_URL (required — typed vault-API listing),
 #      GIT_REST_URL (optional — with VAULT_API_URL, enables verdict retention:
@@ -74,6 +75,7 @@ set -euo pipefail
 : "${SENTRY_API_TOKEN:?SENTRY_API_TOKEN is required}"
 : "${KAFKA_BROKERS:?KAFKA_BROKERS is required}"
 : "${VAULT_API_URL:?VAULT_API_URL is required — the tracked-task listing is a typed vault-API query}"
+: "${SENTRY_PROJECT:?SENTRY_PROJECT is required — the issues query is scoped to one project}"
 SENTRY_URL="${SENTRY_URL:-https://bborbe.sentry.io}"
 SENTRY_ORG="${SENTRY_ORG:-bborbe}"
 TOPIC_PREFIX="${TOPIC_PREFIX:-}"
@@ -108,7 +110,7 @@ trap 'rm -f "${tmp_file}" "${pages_file}" "${expected_file}"' EXIT
 
 # Paginate the Sentry issues API (Link-header cursor) so no active unresolved
 # alert is silently dropped past the first 100.
-base_url="${SENTRY_URL}/api/0/organizations/${SENTRY_ORG}/issues/?query=is:unresolved&limit=100"
+base_url="${SENTRY_URL}/api/0/organizations/${SENTRY_ORG}/issues/?query=is:unresolved&limit=100&project=${SENTRY_PROJECT}"
 cursor=""
 while :; do
   url="${base_url}"

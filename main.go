@@ -85,6 +85,11 @@ type application struct {
 	// lane's URL with another lane's org.
 	SentryURL string `required:"false" arg:"sentry-url" env:"SENTRY_URL" usage:"Sentry base URL, e.g. https://seibert-group.sentry.io"`
 	SentryOrg string `required:"false" arg:"sentry-org" env:"SENTRY_ORG" usage:"Sentry organization slug, e.g. seibert-group"`
+	// SentryProject scopes the collector's create-tasks query to one Sentry
+	// project, so each stage files only its own project's issues. Forwarded to
+	// the Claude child; scripts/sentry-create-tasks.sh fails at its `:?` guard
+	// when it is absent.
+	SentryProject string `required:"false" arg:"sentry-project" env:"SENTRY_PROJECT" usage:"Sentry project id scoping the create-tasks query"`
 
 	// Atlassian credentials for the BRO Jira read (scripts/jira-read.sh), which
 	// answers the Jira half of the `already-tracked` verdict. Sourced like
@@ -354,6 +359,9 @@ func (a *application) forwardSentryTarget(claudeEnv map[string]string) {
 	}
 	if org := strings.TrimSpace(a.SentryOrg); org != "" {
 		claudeEnv["SENTRY_ORG"] = org
+	}
+	if project := strings.TrimSpace(a.SentryProject); project != "" {
+		claudeEnv["SENTRY_PROJECT"] = project
 	}
 }
 
