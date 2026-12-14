@@ -54,7 +54,7 @@ fail() {
 # port, and switches scenario by re-reading the JSON file on every request, so a
 # case can be changed without restarting it.
 cat > "${WORK}/mock.py" <<'PY'
-import json, sys
+import json, os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -83,6 +83,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         scenario = load()
+        # Record every request path so an arm can assert the scoped query URL.
+        with open(os.path.join(os.path.dirname(SCENARIO), "requests"), "a") as fh:
+            fh.write(self.path + "\n")
         url = urlparse(self.path)
         query = parse_qs(url.query)
 
@@ -151,7 +154,7 @@ TRACKED_JSON='[{"path":"/vault/tasks/OCTOPUS-DEV-1 - 2026-11-04.md"}]'
 run_case() {
 	local name="$1" scenario="$2"
 	printf '%s' "${scenario}" > "${WORK}/scenario.json"
-	rm -f "${WORK}/port"
+	rm -f "${WORK}/port" "${WORK}/requests"
 
 	python3 "${WORK}/mock.py" "${WORK}/scenario.json" > "${WORK}/port" 2>"${WORK}/mock.err" &
 	SERVER_PID=$!
@@ -172,17 +175,30 @@ run_case() {
 	local port
 	port="$(head -1 "${WORK}/port")"
 
-	SENTRY_API_TOKEN=test \
-		KAFKA_BROKERS=127.0.0.1:1 \
-		VAULT_API_URL="http://127.0.0.1:${port}" \
-		SENTRY_URL="http://127.0.0.1:${port}" \
-		SENTRY_ORG=seibert-group \
-		TARGET_VAULT=seibert-agent \
-		STAGE=dev \
-		VAULT_POLL_ATTEMPTS=1 \
-		VAULT_POLL_INTERVAL_SECONDS=0 \
-		CREATE_TASKS_BIN="${WORK}/create-tasks" \
-		bash "${UNDER_TEST}" > "${WORK}/out" 2> "${WORK}/err"
+	local -a env_args=(
+		SENTRY_API_TOKEN=test
+		KAFKA_BROKERS=127.0.0.1:1
+		VAULT_API_URL="http://127.0.0.1:${port}"
+		SENTRY_URL="http://127.0.0.1:${port}"
+		SENTRY_ORG=seibert-group
+		SENTRY_PROJECT=4510753616756816
+		TARGET_VAULT=seibert-agent
+		STAGE=dev
+		VAULT_POLL_ATTEMPTS=1
+		VAULT_POLL_INTERVAL_SECONDS=0
+		CREATE_TASKS_BIN="${WORK}/create-tasks"
+	)
+	# Third arg "omit" drops SENTRY_PROJECT so the :? guard arm can run.
+	if [ "${3:-}" = "omit" ]; then
+		local -a filtered=()
+		local kv
+		for kv in "${env_args[@]}"; do
+			case "${kv}" in SENTRY_PROJECT=*) continue ;; esac
+			filtered+=("${kv}")
+		done
+		env_args=("${filtered[@]}")
+	fi
+	env "${env_args[@]}" bash "${UNDER_TEST}" > "${WORK}/out" 2> "${WORK}/err"
 	local rc=$?
 
 	kill "${SERVER_PID}" 2>/dev/null
@@ -331,6 +347,24 @@ expect "retention-refused" "${WORK}/r" "refused=1"
 expect "retention-refused" "${WORK}/r" "status=failed"
 refuse "retention-refused" "${WORK}/r" "status=done"
 expect "retention-refused" "${WORK}/err" "the prior verdict could not be read"
+
+# --- arm 10: the issues request is scoped to SENTRY_PROJECT ------------------
+# The create-tasks query used to be org-wide, so every stage's lane filed every
+# project's issues. The request URL must carry project=<the lane's id>.
+result="$(run_case "scoped-project-query" \
+	"{\"sentry\": ${ALERT_JSON}, \"typed\": ${TRACKED_JSON}, \"population\": [{\"path\": \"/vault/tasks/other.md\"}]}")"
+printf '%s\n' "${result}" > "${WORK}/r"
+expect "scoped-project-query" "${WORK}/r" "observed=true"
+expect "scoped-project-query" "${WORK}/requests" "project=4510753616756816"
+
+# --- arm 11: a lane with no SENTRY_PROJECT fails loudly at the guard ---------
+# Missing the var must exit non-zero instead of silently querying the whole org.
+result="$(run_case "missing-project-guard" \
+	"{\"sentry\": ${ALERT_JSON}, \"typed\": ${TRACKED_JSON}, \"population\": [{\"path\": \"/vault/tasks/other.md\"}]}" omit)"
+printf '%s\n' "${result}" > "${WORK}/r"
+expect "missing-project-guard" "${WORK}/r" "rc="
+refuse "missing-project-guard" "${WORK}/r" "observed=true"
+expect "missing-project-guard" "${WORK}/err" "SENTRY_PROJECT is required"
 
 # Restore the healthy stub so any later arm sees a clean run.
 cat > "${WORK}/create-tasks" <<'STUB'
