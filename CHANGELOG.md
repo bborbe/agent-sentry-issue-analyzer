@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- chore: update Go to 1.27.5 and github.com/bborbe/agent to v0.151.0, github.com/bborbe/cqrs to v0.6.19, github.com/bborbe/errors to v1.7.2, github.com/bborbe/http to v1.29.0, github.com/bborbe/kafka to v1.30.5, github.com/bborbe/log to v1.7.11, github.com/bborbe/maintainer to v0.53.0, github.com/bborbe/sentry to v1.11.2, github.com/bborbe/service to v1.12.3, github.com/bborbe/time to v1.27.31, github.com/bborbe/vault-cli to v0.208.0, github.com/onsi/ginkgo/v2 to v2.36.0, github.com/onsi/gomega to v1.45.0
+
 ## v0.31.2
 
 - fix: reword the `hack/build-job.yaml` header comment so it no longer spells a placeholder the release watcher does not render. v0.31.1's comment named one in prose, the renderer's surviving-token guard matched it, and the dispatch skipped with `reason=unrendered_token` — no Job was created, so that tag has no image. The watcher reports the skip as `backstop skipped … reason=unrendered_token` and leaves the tag to be retried rather than counting it as handled. The comment now names the pattern instead of writing it, and says why
