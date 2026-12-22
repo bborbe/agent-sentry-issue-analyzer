@@ -36,6 +36,11 @@ linters:
     depguard:
       rules:
         Main:
+          # Prefix matching on the deny list below also catches the /v2
+          # module, so explicitly allow it (lax mode prefers the longer match).
+          list-mode: lax
+          allow:
+            - "github.com/bborbe/argument/v2"
           deny:
             - pkg: "sigs.k8s.io/structured-merge-diff/v4"
               desc: "use sigs.k8s.io/structured-merge-diff/v6 instead"

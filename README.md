@@ -49,6 +49,7 @@ contract and the lane end to end.
 | Variable | Default | Purpose |
 |---|---|---|
 | `GITHUB_API_BASE_URL` | `https://api.github.com` | Overrides the GitHub REST API base for the App-authenticated client. It exists only for rate-limit probes that redirect the agent at a stub server; it is unset in normal operation, where behaviour is unchanged. |
+| `CLUSTER` | `nuke` | Cluster name stamped as the `cluster` label on the `github_api_calls_total` and `github_api_rate_limited_total` counters. |
 
 ## Build + Deploy
 

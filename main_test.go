@@ -17,12 +17,14 @@ import (
 	agentlib "github.com/bborbe/agent"
 	claudelib "github.com/bborbe/agent/claude"
 	agentmocks "github.com/bborbe/agent/mocks"
+	"github.com/bborbe/argument/v2"
 	"github.com/bborbe/errors"
 	"github.com/bborbe/vault-cli/pkg/domain"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/format"
 	"github.com/onsi/gomega/gexec"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 // NOTE: The "Compiles" spec spawns a child `go build` via gexec. This was
@@ -493,6 +495,85 @@ var _ = Describe("wrapRetryTransport", func() {
 		Expect(resp.StatusCode).To(Equal(http.StatusTooManyRequests))
 		Expect(requests.Load()).To(Equal(int32(1)))
 		Expect(elapsed).To(BeNumerically("<", 5*time.Second))
+	})
+})
+
+var _ = Describe("newGitHubAPIRecorder", func() {
+	gatherLabels := func(registry *prometheus.Registry) []map[string]string {
+		families, err := registry.Gather()
+		ExpectWithOffset(1, err).NotTo(HaveOccurred())
+		var out []map[string]string
+		for _, family := range families {
+			if family.GetName() != "github_api_calls_total" {
+				continue
+			}
+			for _, metric := range family.GetMetric() {
+				labels := map[string]string{}
+				for _, pair := range metric.GetLabel() {
+					labels[pair.GetName()] = pair.GetValue()
+				}
+				out = append(out, labels)
+			}
+		}
+		return out
+	}
+
+	It("stamps each role's service, App id and cluster onto the counters", func() {
+		cases := []struct {
+			assignee string
+			appID    int64
+			wantID   string
+		}{
+			{assignee: "sentry-fix-agent", appID: 4931537, wantID: "4931537"},
+			{assignee: "sentry-analyzer-agent", appID: 4710998, wantID: "4710998"},
+		}
+		for _, tc := range cases {
+			registry := prometheus.NewRegistry()
+			app := &application{
+				Assignee: tc.assignee,
+				AppID:    tc.appID,
+				Cluster:  "nuke-prod",
+			}
+			recorder := app.newGitHubAPIRecorder(registry)
+			req, err := http.NewRequest(
+				http.MethodGet,
+				"https://api.github.com/repos/o/r",
+				nil,
+			)
+			Expect(err).NotTo(HaveOccurred())
+			recorder.Record(req, &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{},
+			}, nil)
+
+			series := gatherLabels(registry)
+			Expect(series).NotTo(BeEmpty())
+			for _, labels := range series {
+				Expect(labels).To(HaveKeyWithValue("service", tc.assignee))
+				Expect(labels).To(HaveKeyWithValue("credential", tc.wantID))
+				Expect(labels).To(HaveKeyWithValue("cluster", "nuke-prod"))
+			}
+		}
+	})
+})
+
+var _ = Describe("CLUSTER configuration", func() {
+	It("reads CLUSTER from the environment", func() {
+		app := &application{}
+		Expect(argument.ParseEnv(
+			context.Background(),
+			app,
+			[]string{"CLUSTER=nuke-prod"},
+		)).To(Succeed())
+		Expect(app.Cluster).To(Equal("nuke-prod"))
+	})
+
+	It("defaults CLUSTER to nuke when unset", func() {
+		app := &application{}
+		defaults, err := argument.DefaultValues(context.Background(), app)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(argument.Fill(context.Background(), app, defaults)).To(Succeed())
+		Expect(app.Cluster).To(Equal("nuke"))
 	})
 })
 

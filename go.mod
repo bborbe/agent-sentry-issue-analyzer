@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/bborbe/agent v0.151.0
+	github.com/bborbe/argument/v2 v2.13.14
 	github.com/bborbe/cqrs v0.6.19
 	github.com/bborbe/dark-factory v0.195.3
 	github.com/bborbe/errors v1.7.2
@@ -30,7 +31,6 @@ require (
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/a2aproject/a2a-go/v2 v2.7.0 // indirect
 	github.com/adrg/frontmatter v0.2.0 // indirect
-	github.com/bborbe/argument/v2 v2.13.14 // indirect
 	github.com/bborbe/collection v1.21.10 // indirect
 	github.com/bborbe/k8s v1.17.1 // indirect
 	github.com/bborbe/kv v1.21.32 // indirect

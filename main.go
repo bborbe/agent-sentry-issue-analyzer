@@ -45,6 +45,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/push"
 
 	"github.com/bborbe/agent-sentry-issue-analyzer/pkg/factory"
+	"github.com/bborbe/agent-sentry-issue-analyzer/pkg/githubapimetrics"
 	"github.com/bborbe/agent-sentry-issue-analyzer/pkg/metrics"
 	"github.com/bborbe/agent-sentry-issue-analyzer/pkg/preflight"
 )
@@ -185,8 +186,9 @@ type application struct {
 	KafkaBrokers libkafka.Brokers        `required:"false" arg:"kafka-brokers" env:"KAFKA_BROKERS" usage:"Comma separated list of Kafka brokers"`
 	TaskID       agentlib.TaskIdentifier `required:"false" arg:"task-id"       env:"TASK_ID"       usage:"Agent task identifier for publishing results back to task controller"`
 
-	PushgatewayURL string `required:"false" arg:"pushgateway-url" env:"PUSHGATEWAY_URL" usage:"Prometheus PushGateway URL"          default:"http://pushgateway:9090"`
-	TaskType       string `required:"false" arg:"task-type"       env:"TASK_TYPE"       usage:"Task type label for metric grouping" default:"unknown"`
+	PushgatewayURL string `required:"false" arg:"pushgateway-url" env:"PUSHGATEWAY_URL" usage:"Prometheus PushGateway URL"                                         default:"http://pushgateway:9090"`
+	TaskType       string `required:"false" arg:"task-type"       env:"TASK_TYPE"       usage:"Task type label for metric grouping"                                default:"unknown"`
+	Cluster        string `required:"false" arg:"cluster"         env:"CLUSTER"         usage:"Cluster name stamped as the cluster label on github_api_* counters" default:"nuke"`
 
 	// Build identity. Baked into the image at build time (Dockerfile ARG -> ENV,
 	// fed by Makefile.docker build-args) and printed unconditionally at startup
@@ -617,10 +619,25 @@ func (a *application) validateSentryConfig(ctx context.Context) error {
 // runLabel is derived from the process — one value per run — never generated
 // per push: a per-push id would fragment the series count without adding
 // information.
+// newGitHubAPIRecorder builds the recorder that stamps this run's service,
+// credential (App id) and cluster labels onto the github_api_* counters.
+func (a *application) newGitHubAPIRecorder(
+	registry prometheus.Registerer,
+) githubapimetrics.GitHubAPIRecorder {
+	return githubapimetrics.NewGitHubAPIRecorder(
+		registry,
+		githubapimetrics.GitHubAPILabels{
+			Service:    a.Assignee,
+			Credential: strconv.FormatInt(a.AppID, 10),
+			Cluster:    a.Cluster,
+		},
+	)
+}
+
 func (a *application) setupMetrics(
 	ctx context.Context,
 	runLabel string,
-) (libmetrics.JobMetrics, metrics.Metrics, func()) {
+) (libmetrics.JobMetrics, metrics.Metrics, githubapimetrics.GitHubAPIRecorder, func()) {
 	registry := prometheus.NewRegistry()
 	jobMetrics := libmetrics.NewJobMetrics(registry, libtime.NewCurrentDateTime())
 	pusher := push.New(a.PushgatewayURL, libmetrics.BuildJobMetricsName(agentName)).
@@ -630,13 +647,14 @@ func (a *application) setupMetrics(
 
 	verdictRegistry := prometheus.NewRegistry()
 	verdictMetrics := metrics.NewMetrics(verdictRegistry)
+	githubAPIRecorder := a.newGitHubAPIRecorder(verdictRegistry)
 	verdictPusher := push.New(a.PushgatewayURL, libmetrics.BuildJobMetricsName(agentName)).
 		Grouping("agent", agentName).
 		Grouping("task_type", a.TaskType).
 		Grouping("run", runLabel).
 		Collector(verdictRegistry)
 
-	return jobMetrics, verdictMetrics, func() {
+	return jobMetrics, verdictMetrics, githubAPIRecorder, func() {
 		if err := pusher.PushContext(ctx); err != nil {
 			glog.Warningf("prometheus push failed: %v", err)
 		} else {
@@ -653,8 +671,12 @@ func (a *application) setupMetrics(
 func (a *application) Run(ctx context.Context, _ libsentry.Client) error {
 	start := libtime.NewCurrentDateTime().Now().Time()
 	runLabel := strconv.FormatInt(start.Unix(), 10)
-	jobMetrics, verdictMetrics, pushMetrics := a.setupMetrics(ctx, runLabel)
+	jobMetrics, verdictMetrics, githubAPIRecorder, pushMetrics := a.setupMetrics(ctx, runLabel)
 	defer pushMetrics()
+	http.DefaultTransport = githubapimetrics.NewGitHubAPITransport(
+		http.DefaultTransport,
+		githubAPIRecorder,
+	)
 
 	glog.V(2).Infof("agent-sentry-issue-analyzer started phase=%s", a.Phase)
 
