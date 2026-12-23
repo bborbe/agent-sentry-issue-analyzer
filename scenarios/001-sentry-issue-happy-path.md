@@ -53,7 +53,7 @@
 
 5. **Verify task file updated**:
    ```bash
-   cat "~/Documents/Obsidian/Personal/24 Tasks/Analyze Sentry issue SENTRY-TEST-001.md"
+   cat "$HOME/vaults/private-personal/24 Tasks/Analyze Sentry issue SENTRY-TEST-001.md"
    ```
    Expected:
    - Frontmatter: `phase: done`, `status: completed`

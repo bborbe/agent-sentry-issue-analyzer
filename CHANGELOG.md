@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- docs: name the new code and vault folders in dev.env, docs and scenarios
+
 ## v0.32.0
 
 - feat: count every GitHub API request the binary makes as `github_api_calls_total` and every rate-limit rejection as `github_api_rate_limited_total` on the per-run pushgateway group. The counters are labelled by `service` (the lane's `ASSIGNEE`), `credential` (the runtime `APP_ID`), `bucket` derived from the request path, `outcome`/`class`, and a new optional `CLUSTER` env var (default `nuke`). `http.DefaultTransport` is wrapped before auth setup so both the analyzer's App-token mint and the fix role's Contents API calls are counted, with every bounded label combination pre-initialised to zero.
