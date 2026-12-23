@@ -596,6 +596,21 @@ func (a *application) validateSentryConfig(ctx context.Context) error {
 	)
 }
 
+// newGitHubAPIRecorder builds the recorder that stamps this run's service,
+// credential (App id) and cluster labels onto the github_api_* counters.
+func (a *application) newGitHubAPIRecorder(
+	registry prometheus.Registerer,
+) githubapimetrics.GitHubAPIRecorder {
+	return githubapimetrics.NewGitHubAPIRecorder(
+		registry,
+		githubapimetrics.GitHubAPILabels{
+			Service:    a.Assignee,
+			Credential: strconv.FormatInt(a.AppID, 10),
+			Cluster:    a.Cluster,
+		},
+	)
+}
+
 // setupMetrics registers both metric sets and returns the pusher cleanup.
 // Extracted from Run for the same reason buildClaudeEnv / buildGithubClient
 // are: Run's funlen budget.
@@ -619,21 +634,6 @@ func (a *application) validateSentryConfig(ctx context.Context) error {
 // runLabel is derived from the process — one value per run — never generated
 // per push: a per-push id would fragment the series count without adding
 // information.
-// newGitHubAPIRecorder builds the recorder that stamps this run's service,
-// credential (App id) and cluster labels onto the github_api_* counters.
-func (a *application) newGitHubAPIRecorder(
-	registry prometheus.Registerer,
-) githubapimetrics.GitHubAPIRecorder {
-	return githubapimetrics.NewGitHubAPIRecorder(
-		registry,
-		githubapimetrics.GitHubAPILabels{
-			Service:    a.Assignee,
-			Credential: strconv.FormatInt(a.AppID, 10),
-			Cluster:    a.Cluster,
-		},
-	)
-}
-
 func (a *application) setupMetrics(
 	ctx context.Context,
 	runLabel string,

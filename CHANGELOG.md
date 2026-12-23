@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 - docs: name the new code and vault folders in dev.env, docs and scenarios
+- docs: put the `setupMetrics` doc comment back on `setupMetrics`; it sat on `newGitHubAPIRecorder` since v0.32.0. No behaviour change
 
 ## v0.32.0
 
