@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## v0.32.2
 
+- refactor: switch vault domain types from github.com/bborbe/vault-cli/pkg/domain to github.com/bborbe/vault/pkg/domain and bump github.com/bborbe/agent to v0.159.1
 - chore(dockerbuild): declare dockerhub + internal destinations for release-triggered image builds
 
 ## v0.32.1

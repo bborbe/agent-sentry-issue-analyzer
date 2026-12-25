@@ -7,7 +7,7 @@ package steps
 import (
 	agentlib "github.com/bborbe/agent"
 	claudelib "github.com/bborbe/agent/claude"
-	"github.com/bborbe/vault-cli/pkg/domain"
+	"github.com/bborbe/vault/pkg/domain"
 )
 
 // NewDeepPlanningStep wraps a Claude invocation as the deep-analyzer's
