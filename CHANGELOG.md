@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- chore(dockerbuild): declare dockerhub + internal destinations for release-triggered image builds
+
 ## v0.32.1
 
 - docs: name the new code and vault folders in dev.env, docs and scenarios
