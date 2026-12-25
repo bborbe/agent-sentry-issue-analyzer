@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## v0.32.2
 
 - chore(dockerbuild): declare dockerhub + internal destinations for release-triggered image builds
 
