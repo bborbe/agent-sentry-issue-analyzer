@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## v0.34.1
 
 - fix: accumulate the previously pushed github_api_* counter values before the run-once Pushgateway push (counters ride the fixed group, not the per-run verdict group), so increase() counts each run instead of reading a flat series
 
