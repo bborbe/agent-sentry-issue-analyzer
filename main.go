@@ -647,7 +647,11 @@ func (a *application) setupMetrics(
 
 	verdictRegistry := prometheus.NewRegistry()
 	verdictMetrics := metrics.NewMetrics(verdictRegistry)
-	githubAPIRecorder := a.newGitHubAPIRecorder(verdictRegistry)
+	// The github_api_* counters ride the fixed group above, not the per-run
+	// verdict group: a counter in a per-run group is a single-sample series and
+	// increase() reads zero. In the fixed group they are accumulated across runs
+	// by the read-back below.
+	githubAPIRecorder := a.newGitHubAPIRecorder(registry)
 	verdictPusher := push.New(a.PushgatewayURL, libmetrics.BuildJobMetricsName(agentName)).
 		Grouping("agent", agentName).
 		Grouping("task_type", a.TaskType).
@@ -655,6 +659,16 @@ func (a *application) setupMetrics(
 		Collector(verdictRegistry)
 
 	return jobMetrics, verdictMetrics, githubAPIRecorder, func() {
+		// The pushgateway replaces the group's series on every push, so the
+		// previous group's counter values are read back and added to this run's
+		// counters first: the pushed value is then cumulative across runs and
+		// increase() counts each run instead of reading a flat series. A failed
+		// read-back is logged and the run still pushes its own values.
+		if err := githubapimetrics.AccumulatePreviousCounters(
+			ctx, nil, a.PushgatewayURL, a.pushGroupLabels(), githubAPIRecorder,
+		); err != nil {
+			glog.Warningf("accumulate previous github api counters failed: %v", err)
+		}
 		if err := pusher.PushContext(ctx); err != nil {
 			glog.Warningf("prometheus push failed: %v", err)
 		} else {
@@ -769,4 +783,14 @@ func (a *application) deliverNilResult(
 		return errors.Wrapf(ctx, err, "deliver nil-result failure")
 	}
 	return nil
+}
+
+// pushGroupLabels returns the pushgateway grouping labels of this run's group,
+// used to read the previous run's counter values back before the push.
+func (a *application) pushGroupLabels() map[string]string {
+	return map[string]string{
+		"job":       libmetrics.BuildJobMetricsName(agentName),
+		"agent":     agentName,
+		"task_type": a.TaskType,
+	}
 }
