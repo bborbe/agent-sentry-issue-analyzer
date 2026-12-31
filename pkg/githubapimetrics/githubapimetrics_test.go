@@ -6,9 +6,11 @@ package githubapimetrics_test
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -29,6 +31,12 @@ func newResponse(status int, headers map[string]string) *http.Response {
 		h.Set(key, value)
 	}
 	return &http.Response{StatusCode: status, Header: h}
+}
+
+func newResponseWithBody(status int, headers map[string]string, body string) *http.Response {
+	resp := newResponse(status, headers)
+	resp.Body = io.NopCloser(strings.NewReader(body))
+	return resp
 }
 
 type seriesKey struct {
@@ -116,16 +124,22 @@ var _ = Describe("GitHubAPIRecorder", func() {
 		}
 
 		rateLimited := gatherRateLimited(registry)
-		Expect(rateLimited).To(HaveLen(3))
+		Expect(rateLimited).To(HaveLen(9))
 		for _, bucket := range []string{
 			githubapimetrics.GitHubAPIBucketCore,
 			githubapimetrics.GitHubAPIBucketSearch,
 			githubapimetrics.GitHubAPIBucketGraphQL,
 		} {
-			Expect(rateLimited[seriesKey{
-				bucket: bucket,
-				class:  githubapimetrics.GitHubAPIClassUnclassified,
-			}]).To(Equal(0.0))
+			for _, class := range []string{
+				githubapimetrics.GitHubAPIClassPrimary,
+				githubapimetrics.GitHubAPIClassSecondary,
+				githubapimetrics.GitHubAPIClassUnclassified,
+			} {
+				Expect(rateLimited[seriesKey{
+					bucket: bucket,
+					class:  class,
+				}]).To(Equal(0.0))
+			}
 		}
 	})
 
@@ -173,6 +187,80 @@ var _ = Describe("GitHubAPIRecorder", func() {
 		Expect(rateLimited[seriesKey{
 			bucket: "core",
 			class:  githubapimetrics.GitHubAPIClassUnclassified,
+		}]).To(Equal(1.0))
+	})
+
+	It("labels a primary rate limit with class primary", func() {
+		recorder.Record(
+			newRequest(http.MethodGet, "https://api.github.com/repos/o/r"),
+			newResponseWithBody(
+				http.StatusTooManyRequests,
+				map[string]string{"X-RateLimit-Remaining": "0"},
+				`{"message":"API rate limit exceeded"}`,
+			),
+			nil,
+		)
+
+		rateLimited := gatherRateLimited(registry)
+		Expect(rateLimited[seriesKey{
+			bucket: "core",
+			class:  githubapimetrics.GitHubAPIClassPrimary,
+		}]).To(Equal(1.0))
+		Expect(rateLimited[seriesKey{
+			bucket: "core",
+			class:  githubapimetrics.GitHubAPIClassSecondary,
+		}]).To(Equal(0.0))
+		Expect(rateLimited[seriesKey{
+			bucket: "core",
+			class:  githubapimetrics.GitHubAPIClassUnclassified,
+		}]).To(Equal(0.0))
+	})
+
+	It("labels a secondary rate limit with class secondary", func() {
+		recorder.Record(
+			newRequest(http.MethodGet, "https://api.github.com/repos/o/r"),
+			newResponseWithBody(
+				http.StatusTooManyRequests,
+				map[string]string{"Retry-After": "1"},
+				`{"message":"You have exceeded a secondary rate limit"}`,
+			),
+			nil,
+		)
+
+		rateLimited := gatherRateLimited(registry)
+		Expect(rateLimited[seriesKey{
+			bucket: "core",
+			class:  githubapimetrics.GitHubAPIClassSecondary,
+		}]).To(Equal(1.0))
+		Expect(rateLimited[seriesKey{
+			bucket: "core",
+			class:  githubapimetrics.GitHubAPIClassPrimary,
+		}]).To(Equal(0.0))
+		Expect(rateLimited[seriesKey{
+			bucket: "core",
+			class:  githubapimetrics.GitHubAPIClassUnclassified,
+		}]).To(Equal(0.0))
+	})
+
+	It("leaves the response body readable for the caller after classifying", func() {
+		const body = `{"message":"API rate limit exceeded"}`
+		resp := newResponseWithBody(
+			http.StatusTooManyRequests,
+			map[string]string{"X-RateLimit-Remaining": "0"},
+			body,
+		)
+		recorder.Record(
+			newRequest(http.MethodGet, "https://api.github.com/repos/o/r"),
+			resp,
+			nil,
+		)
+
+		read, err := io.ReadAll(resp.Body)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(read)).To(Equal(body))
+		Expect(gatherRateLimited(registry)[seriesKey{
+			bucket: "core",
+			class:  githubapimetrics.GitHubAPIClassPrimary,
 		}]).To(Equal(1.0))
 	})
 
@@ -242,8 +330,16 @@ var _ = Describe("GitHubAPIRecorder", func() {
 		rateLimited := gatherRateLimited(registry)
 		Expect(rateLimited[seriesKey{
 			bucket: "core",
+			class:  githubapimetrics.GitHubAPIClassPrimary,
+		}]).To(Equal(1.0))
+		Expect(rateLimited[seriesKey{
+			bucket: "core",
+			class:  githubapimetrics.GitHubAPIClassSecondary,
+		}]).To(Equal(1.0))
+		Expect(rateLimited[seriesKey{
+			bucket: "core",
 			class:  githubapimetrics.GitHubAPIClassUnclassified,
-		}]).To(Equal(2.0))
+		}]).To(Equal(0.0))
 	})
 
 	It("counts a transport error as an error outcome", func() {
@@ -271,7 +367,7 @@ var _ = Describe("GitHubAPIRecorder", func() {
 		}
 		allowedBucket := map[string]bool{"core": true, "search": true, "graphql": true}
 		allowedOutcome := map[string]bool{"success": true, "error": true}
-		allowedClass := map[string]bool{"unclassified": true}
+		allowedClass := map[string]bool{"primary": true, "secondary": true, "unclassified": true}
 		credentialPattern := regexp.MustCompile(`^([0-9]+|pat|anonymous)$`)
 		secretPattern := regexp.MustCompile(`BEGIN .*PRIVATE KEY|gh[ps]_[A-Za-z0-9]{20,}`)
 
